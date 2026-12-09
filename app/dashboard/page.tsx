@@ -531,6 +531,56 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* Watchlist */}
+        {data && (
+          <section id="watching" className="bg-white border rounded-2xl p-4 sm:p-6 shadow-sm scroll-mt-24">
+            <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
+              <Heart className="w-5 h-5 text-[#F26B5B]" /> Watching
+            </h2>
+            <p className="text-sm text-slate-500 mb-4">
+              We&apos;ll tell you if the price drops, it becomes an auction, or its auction is about to end.
+            </p>
+            {data.watching.length === 0 && (
+              <p className="text-sm text-slate-500">
+                Nothing yet. Tap the <Heart className="inline w-4 h-4 text-[#F26B5B]" /> on any listing to keep an eye on it.
+              </p>
+            )}
+            <ul className="divide-y">
+              {data.watching.map((w) => (
+                <li key={w.listing_id} className="py-3 flex justify-between items-center gap-4 text-sm">
+                  {w.listing && w.listing.status === 'active' ? (
+                    <Link href={`/listings/${w.listing.id}`} className="font-medium line-clamp-1 hover:text-[#F26B5B]">
+                      {w.listing.title}
+                    </Link>
+                  ) : (
+                    <span className="text-slate-400 line-clamp-1">{w.listing?.title ?? 'No longer available'}</span>
+                  )}
+                  <span className="shrink-0 flex items-center gap-3">
+                    {w.listing?.status === 'active' && (
+                      <span>
+                        {w.listing.listing_type === 'free' ? 'Free' : formatCents(w.listing.display_price_cents ?? 0)}
+                        <span className="ml-2 text-xs font-semibold text-slate-500">
+                          {w.listing.listing_type === 'auction' ? 'Auction' : w.listing.listing_type === 'free' ? 'Free' : 'Buy Now'}
+                        </span>
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await createClient().from('watchlist').delete().eq('listing_id', w.listing_id)
+                        load()
+                      }}
+                      className="text-xs font-semibold text-slate-500 hover:text-[#F26B5B]"
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Listings */}
         <section className="bg-white border rounded-2xl p-4 sm:p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -760,51 +810,6 @@ export default function DashboardPage() {
             )}
           </section>
         </div>
-
-        {/* Watchlist */}
-        {data && data.watching.length > 0 && (
-          <section className="bg-white border rounded-2xl p-6 shadow-sm">
-            <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
-              <Heart className="w-5 h-5 text-[#F26B5B]" /> Watching
-            </h2>
-            <p className="text-sm text-slate-500 mb-4">
-              We&apos;ll tell you if the price drops, it becomes an auction, or its auction is about to end.
-            </p>
-            <ul className="divide-y">
-              {data.watching.map((w) => (
-                <li key={w.listing_id} className="py-3 flex justify-between items-center gap-4 text-sm">
-                  {w.listing && w.listing.status === 'active' ? (
-                    <Link href={`/listings/${w.listing.id}`} className="font-medium line-clamp-1 hover:text-[#F26B5B]">
-                      {w.listing.title}
-                    </Link>
-                  ) : (
-                    <span className="text-slate-400 line-clamp-1">{w.listing?.title ?? 'No longer available'}</span>
-                  )}
-                  <span className="shrink-0 flex items-center gap-3">
-                    {w.listing?.status === 'active' && (
-                      <span>
-                        {w.listing.listing_type === 'free' ? 'Free' : formatCents(w.listing.display_price_cents ?? 0)}
-                        <span className="ml-2 text-xs font-semibold text-slate-500">
-                          {w.listing.listing_type === 'auction' ? 'Auction' : w.listing.listing_type === 'free' ? 'Free' : 'Buy Now'}
-                        </span>
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await createClient().from('watchlist').delete().eq('listing_id', w.listing_id)
-                        load()
-                      }}
-                      className="text-xs font-semibold text-slate-500 hover:text-[#F26B5B]"
-                    >
-                      Remove
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
 
         <SavedSearches />
       </div>

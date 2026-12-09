@@ -182,11 +182,11 @@ export function SilentBidPanel({ listing }: { listing: ListingInfo }) {
           </p>
         </div>
         {left && (
-          <div className={`text-right ${ended ? 'text-slate-500' : 'text-[#F26B5B]'}`}>
+          <div className={`text-right shrink-0 ${ended ? 'text-slate-500' : 'text-[#F26B5B]'}`}>
             <p className="text-sm flex items-center gap-1 justify-end">
               <Clock className="w-4 h-4" /> {ended ? 'Auction' : 'Ends in'}
             </p>
-            <p className="text-xl font-bold tabular-nums">{left}</p>
+            <p className="text-lg sm:text-xl font-bold tabular-nums whitespace-nowrap">{left}</p>
           </div>
         )}
       </div>

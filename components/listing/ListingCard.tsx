@@ -11,12 +11,14 @@ import { areaLabel } from '@/lib/areas'
 import { categoryPath, conditionLabel, type CategoryRef } from '@/lib/categories'
 import { formatCents } from '@/lib/money'
 import { type ListingType, typeBadgeClass, typeLabel } from '@/lib/listing-type'
+import { CardWatchButton } from '@/components/listing/CardWatchButton'
 
 export const LISTING_CARD_COLUMNS =
-  'id, title, listing_type, condition, image_paths, display_price_cents, ends_at, has_reserve, silent, charity:charities(name), area:areas(name, city), category:categories!category_id(name, parent:parent_id(name))'
+  'id, seller_id, title, listing_type, condition, image_paths, display_price_cents, ends_at, has_reserve, silent, charity:charities(name), area:areas(name, city), category:categories!category_id(name, parent:parent_id(name))'
 
 export type ListingCardData = {
   id: number
+  seller_id: string
   title: string
   listing_type: ListingType
   condition: string
@@ -45,6 +47,7 @@ export function ListingCard({ item }: { item: ListingCardData }) {
         ) : (
           <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">No photo</div>
         )}
+        <CardWatchButton listingId={item.id} sellerId={item.seller_id} title={item.title} />
         <span className="absolute top-2 right-2 sm:top-3 sm:right-3 flex flex-col items-end gap-1">
           <span
             className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold rounded-full shadow-sm text-white ${typeBadgeClass(
