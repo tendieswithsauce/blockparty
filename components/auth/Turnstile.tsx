@@ -6,6 +6,9 @@
 // Without NEXT_PUBLIC_TURNSTILE_SITE_KEY it renders nothing and forms work as
 // before, so turn CAPTCHA on in Supabase only after the key is set here.
 // Most people never see it: it only asks for a click when Cloudflare is unsure.
+// The check takes a second or two after the page opens. If the form is sent
+// before it finishes, the submission waits and goes through on its own once
+// the token arrives, instead of failing with "wait for the check".
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -53,6 +56,47 @@ export function Turnstile({ action, resetSignal }: { action: string; resetSignal
   const widget = useRef<string | null>(null)
   const [token, setToken] = useState('')
   const [loadFailed, setLoadFailed] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+  // Read inside DOM listeners and Turnstile callbacks, which don't see state.
+  const tokenRef = useRef('')
+  const loadFailedRef = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
+  // The button that sent the form while the check was still running.
+  const heldSubmit = useRef<{ form: HTMLFormElement; submitter: HTMLElement | null } | null>(null)
+
+  function gotToken(t: string) {
+    tokenRef.current = t
+    if (input.current) input.current.value = t
+    setToken(t)
+    const held = heldSubmit.current
+    if (t && held) {
+      heldSubmit.current = null
+      setWaiting(false)
+      held.form.requestSubmit(held.submitter)
+    }
+  }
+
+  function lostToken() {
+    tokenRef.current = ''
+    setToken('')
+  }
+
+  // Hold a submission made before the check finished (capture listener on the
+  // form, so React's form action never sees it), then send it with the token.
+  useEffect(() => {
+    if (!SITE_KEY) return
+    const form = box.current?.closest('form')
+    if (!form) return
+    const onSubmit = (e: SubmitEvent) => {
+      if (tokenRef.current || loadFailedRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      heldSubmit.current = { form, submitter: e.submitter }
+      setWaiting(true)
+    }
+    form.addEventListener('submit', onSubmit, true)
+    return () => form.removeEventListener('submit', onSubmit, true)
+  }, [])
 
   useEffect(() => {
     if (!SITE_KEY) return
@@ -66,13 +110,28 @@ export function Turnstile({ action, resetSignal }: { action: string; resetSignal
           appearance: 'interaction-only',
           size: 'flexible',
           theme: 'light',
-          callback: (t: string) => setToken(t),
-          'expired-callback': () => setToken(''),
-          'error-callback': () => setToken(''),
+          callback: (t: string) => gotToken(t),
+          'expired-callback': () => lostToken(),
+          'timeout-callback': () => lostToken(),
+          'error-callback': () => {
+            lostToken()
+            // Let a held submission through: the server explains what went wrong.
+            const held = heldSubmit.current
+            if (held) {
+              heldSubmit.current = null
+              setWaiting(false)
+              loadFailedRef.current = true
+              held.form.requestSubmit(held.submitter)
+              loadFailedRef.current = false
+            }
+          },
         })
       })
       .catch(() => {
-        if (!cancelled) setLoadFailed(true)
+        if (cancelled) return
+        loadFailedRef.current = true
+        setLoadFailed(true)
+        setWaiting(false)
       })
     return () => {
       cancelled = true
@@ -89,6 +148,7 @@ export function Turnstile({ action, resetSignal }: { action: string; resetSignal
       return
     }
     if (widget.current && window.turnstile) {
+      tokenRef.current = ''
       window.turnstile.reset(widget.current)
       // Cleared in a microtask, not during render, so React doesn't re-render twice.
       queueMicrotask(() => setToken(''))
@@ -98,8 +158,13 @@ export function Turnstile({ action, resetSignal }: { action: string; resetSignal
   if (!SITE_KEY) return null
   return (
     <div>
-      <input type="hidden" name="captcha_token" value={token} />
+      <input ref={input} type="hidden" name="captcha_token" value={token} />
       <div ref={box} />
+      {waiting && (
+        <p className="text-xs text-gray-600" role="status">
+          Finishing a quick security check&hellip; this will carry on by itself.
+        </p>
+      )}
       {loadFailed && (
         <p className="text-xs text-red-700">
           The security check couldn&apos;t load. Turn off any content blocker for this site and reload the page.
