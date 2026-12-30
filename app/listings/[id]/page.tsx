@@ -12,6 +12,8 @@ import { conditionLabel } from '@/lib/categories'
 import { SiteHeader } from '@/components/SiteHeader'
 import { PhotoGallery } from '@/components/listing/PhotoGallery'
 import { ManageListingCard } from '@/components/listing/ManageListingCard'
+import { PayInPersonToggle } from '@/components/listing/PayInPersonToggle'
+import { payInPersonAllowed } from '@/lib/purchase-rules'
 import { BidPanel } from '@/components/listing/BidPanel'
 import { SilentBidPanel } from '@/components/listing/SilentBidPanel'
 import { BuyNowPanel } from '@/components/listing/BuyNowPanel'
@@ -61,7 +63,7 @@ async function ListingContent({ id }: { id: string }) {
   const { data: listing } = await supabase
     .from('listings')
     .select(
-      'id, seller_id, title, description, listing_type, status, condition, area:areas(name, city), category:categories!category_id(id, name, parent:parent_id(id, name)), image_paths, buy_now_price_cents, starting_price_cents, current_bid_cents, bid_count, ends_at, has_reserve, reserve_met, watch_count, silent, charity:charities(name, slug), offers_meetup, offers_pickup, delivery_fee_cents, delivery_km, extensions, converted_at, created_at, accepts_offers',
+      'id, seller_id, title, description, listing_type, status, condition, area:areas(name, city), category:categories!category_id(id, name, parent:parent_id(id, name)), image_paths, buy_now_price_cents, starting_price_cents, current_bid_cents, bid_count, ends_at, has_reserve, reserve_met, watch_count, silent, charity:charities(name, slug), offers_meetup, offers_pickup, delivery_fee_cents, delivery_km, extensions, converted_at, created_at, accepts_offers, pay_in_person',
     )
     .eq('id', listingId)
     .maybeSingle()
@@ -225,6 +227,7 @@ async function ListingContent({ id }: { id: string }) {
                 status: listing.status,
                 priceCents: listing.buy_now_price_cents ?? 0,
                 acceptsOffers: listing.accepts_offers,
+                payInPerson: listing.pay_in_person,
                 handoff,
               }}
             />
@@ -266,6 +269,14 @@ async function ListingContent({ id }: { id: string }) {
             }}
           />
         )}
+
+        {viewer?.id === listing.seller_id &&
+          listing.listing_type === 'fixed' &&
+          !listing.charity &&
+          (listing.status === 'active' || listing.status === 'inactive') &&
+          payInPersonAllowed(listing.buy_now_price_cents) && (
+            <PayInPersonToggle listingId={listing.id} enabled={listing.pay_in_person} />
+          )}
 
         {canConvert && (
           <ConvertToAuctionButton

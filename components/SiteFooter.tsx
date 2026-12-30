@@ -28,6 +28,9 @@ export function SiteFooter() {
           <Link href="/#how-it-works" className={link}>
             How It Works
           </Link>
+          <Link href="/protection" className={link}>
+            Money Protection
+          </Link>
           <Link href="/about" className={link}>
             About Us
           </Link>

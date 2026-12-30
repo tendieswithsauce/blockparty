@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { TesterFeedback } from '@/components/admin/TesterFeedback'
 import { AdminListings } from '@/components/admin/AdminListings'
 import { AdminUsers } from '@/components/admin/AdminUsers'
@@ -26,6 +27,7 @@ type CharityApp = Fns['admin_charity_queue']['Returns'][number]
 const card = 'bg-white border rounded-2xl p-6 shadow-sm'
 
 export default function AdminPage() {
+  const router = useRouter()
   const [allowed, setAllowed] = useState<boolean | null>(null)
   const [overview, setOverview] = useState<Overview | null>(null)
   const [queue, setQueue] = useState<QueueItem[]>([])
@@ -37,8 +39,14 @@ export default function AdminPage() {
   const load = useCallback(async () => {
     const supabase = createClient()
     const { data: isAdmin } = await supabase.rpc('is_admin')
-    setAllowed(!!isAdmin)
-    if (!isAdmin) return
+    if (!isAdmin) {
+      // An admin whose session hasn't passed two-factor sign-in: set it up or enter a code.
+      const { data: access } = await supabase.rpc('admin_access')
+      if (access === 'needs_mfa') return router.replace('/admin/security')
+      setAllowed(false)
+      return
+    }
+    setAllowed(true)
     const [o, q, s, c, settings, rep] = await Promise.all([
       supabase.rpc('admin_overview'),
       supabase.rpc('admin_review_queue'),
@@ -53,7 +61,7 @@ export default function AdminPage() {
     setOverview(o.data?.[0] ?? null)
     setQueue(q.data ?? [])
     setStrikes(s.data ?? [])
-  }, [])
+  }, [router])
 
   useEffect(() => {
     const first = setTimeout(load, 0)

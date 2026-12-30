@@ -7,15 +7,16 @@ const supabaseWs = supabase.replace(/^http/, "ws");
 // Content-Security-Policy. Next's own inline bootstrapping scripts need
 // 'unsafe-inline' (no nonces here); dev mode also needs 'unsafe-eval'.
 // Stripe.js loads from js.stripe.com and shows its card fields and 3D Secure
-// in frames from Stripe's domains.
+// in frames from Stripe's domains. Turnstile (the CAPTCHA) loads from and
+// frames challenges.cloudflare.com.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.stripe.com`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.stripe.com https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabase} https://images.unsplash.com https://*.stripe.com`,
   "font-src 'self' data:",
-  `connect-src 'self' ${supabase} ${supabaseWs} https://api.stripe.com https://*.stripe.com${isDev ? " ws: http://localhost:*" : ""}`,
-  "frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com",
+  `connect-src 'self' ${supabase} ${supabaseWs} https://api.stripe.com https://*.stripe.com https://challenges.cloudflare.com${isDev ? " ws: http://localhost:*" : ""}`,
+  "frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
   "form-action 'self' https://accounts.google.com https://*.supabase.co https://*.stripe.com",
   "base-uri 'self'",

@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation'
 import { signIn, type AuthFormState } from '@/app/auth/actions'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { SubmitButton, TextField } from '@/components/auth/fields'
+import { Turnstile } from '@/components/auth/Turnstile'
 
 const initialState: AuthFormState = {}
 
@@ -38,6 +39,7 @@ export function LoginForm() {
             Forgot your password?
           </Link>
         </div>
+        <Turnstile action="login" resetSignal={state} />
         <SubmitButton pending={pending}>Sign in</SubmitButton>
       </form>
     </div>

@@ -2,11 +2,13 @@
 // Buy Now for fixed-price listings: holds the price on the buyer's saved card
 // (with a 3D Secure check if their bank asks for one). The buyer confirms in a
 // dialog first, and can undo the purchase for a few minutes afterwards.
+// If the seller allows it (items under $100), the buyer can instead pay the
+// seller cash or e-Transfer at the handoff: no card hold and no fee.
 'use client'
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { CheckCircle2, CreditCard, ShoppingBag, Undo2 } from 'lucide-react'
+import { Banknote, CheckCircle2, CreditCard, ShoppingBag, Undo2 } from 'lucide-react'
 import { loadStripe } from '@stripe/stripe-js'
 import { createClient } from '@/lib/supabase/client'
 import { formatCents } from '@/lib/money'
@@ -23,11 +25,13 @@ type ListingInfo = {
   status: string
   priceCents: number
   acceptsOffers?: boolean
+  payInPerson?: boolean
   handoff: HandoffOptions
 }
 
 /** The viewer's purchase of this listing, and until when they can undo it. */
-type Purchase = { id: number; cancelUntil: number | null }
+type Purchase = { id: number; cancelUntil: number | null; inPerson: boolean }
+type Payment = 'card' | 'in_person'
 
 const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 const WINDOW_MS = BUY_NOW_CANCEL_WINDOW_SECONDS * 1000
@@ -43,6 +47,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
   const [hasHomeAddress, setHasHomeAddress] = useState(false)
   const [method, setMethod] = useState<HandoffMethod>(() => availableMethods(listing.handoff)[0] ?? 'meetup')
   const [purchase, setPurchase] = useState<Purchase | null>(null)
+  const [payment, setPayment] = useState<Payment>('card')
   const [canceled, setCanceled] = useState(false)
   const [confirming, setConfirming] = useState(false)
   // When the dialog opened: the handoff deadline is counted from now.
@@ -63,7 +68,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
         supabase.from('profiles').select('stripe_payment_method_id, home_address').eq('id', uid).single(),
         supabase
           .from('transactions')
-          .select('id, status, authorized_at, offer_id')
+          .select('id, status, authorized_at, offer_id, payment_method')
           .eq('listing_id', listing.id)
           .eq('buyer_id', uid)
           .in('status', ['authorized', 'dropped_off', 'completed'])
@@ -75,6 +80,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
       if (txn) {
         setPurchase({
           id: txn.id,
+          inPerson: txn.payment_method === 'in_person',
           // An accepted offer was agreed by both sides: no undo.
           cancelUntil:
             txn.status === 'authorized' && txn.authorized_at && !txn.offer_id
@@ -104,7 +110,28 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
     }
   }, [cancelUntil])
 
+  function choosePayment(p: Payment) {
+    setPayment(p)
+    // Paying in person happens at a meetup or pickup, not a delivery.
+    if (p === 'in_person' && method === 'delivery') {
+      setMethod(availableMethods(listing.handoff).find((m) => m !== 'delivery') ?? 'meetup')
+    }
+  }
+
+  async function onBuyInPerson() {
+    setError('')
+    setSubmitting(true)
+    const { data, error: rpcError } = await createClient().rpc('buy_in_person', { p_listing_id: listing.id, p_handoff: method })
+    setSubmitting(false)
+    if (rpcError || !data) {
+      return setError(rpcError?.code === 'P0001' ? `${rpcError.message}.` : 'Something went wrong. Please try again.')
+    }
+    setPurchase({ id: data, cancelUntil: Date.now() + WINDOW_MS, inPerson: true })
+    setConfirming(false)
+  }
+
   async function onConfirmBuy() {
+    if (payment === 'in_person') return onBuyInPerson()
     setError('')
     setSubmitting(true)
     try {
@@ -117,7 +144,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
         result = await confirmPurchase(result.transactionId)
       }
       if (result.status === 'authorized') {
-        setPurchase({ id: result.transactionId, cancelUntil: Date.now() + WINDOW_MS })
+        setPurchase({ id: result.transactionId, cancelUntil: Date.now() + WINDOW_MS, inPerson: false })
         setConfirming(false)
       } else if (result.status === 'error') setError(result.error)
       else setError('Your bank needs you to verify this purchase. Please try again.')
@@ -143,6 +170,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
   }
 
   const price = formatCents(listing.priceCents)
+  const inPersonOk = Boolean(listing.payInPerson) && availableMethods(listing.handoff).some((m) => m !== 'delivery')
   const deliveryCents = method === 'delivery' ? (listing.handoff.deliveryFeeCents ?? 0) : 0
   const total = formatCents(listing.priceCents + deliveryCents)
   const msLeft = cancelUntil !== null && now !== null ? cancelUntil - now : null
@@ -159,16 +187,29 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
         </p>
       )}
 
-      {canceled && <div className="p-3 rounded-xl text-sm bg-slate-50 text-slate-700">Purchase cancelled. Your card hold has been released.</div>}
+      {listing.status === 'active' && inPersonOk && (
+        <p className="flex items-center gap-1 text-sm text-[#2E8B57] font-semibold -mt-2">
+          <Banknote className="w-4 h-4" /> Card, or pay the seller in person
+        </p>
+      )}
+
+      {canceled && <div className="p-3 rounded-xl text-sm bg-slate-50 text-slate-700">Purchase cancelled.</div>}
 
       {purchase ? (
         <div className="space-y-3">
           <div className="flex items-start gap-2 p-4 rounded-xl bg-green-50 text-green-800 text-sm">
             <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <p>
-              <span className="font-semibold">It&apos;s yours!</span> We&apos;ve placed a hold on your card. Agree on a time with the
-              seller on the order page. You&apos;re only charged once you&apos;ve checked the item.
-            </p>
+            {purchase.inPerson ? (
+              <p>
+                <span className="font-semibold">It&apos;s yours!</span> Agree on a time with the seller on the order page, then pay
+                them {price} in person (cash or e-Transfer) once you&apos;ve checked the item.
+              </p>
+            ) : (
+              <p>
+                <span className="font-semibold">It&apos;s yours!</span> We&apos;ve placed a hold on your card. Agree on a time with the
+                seller on the order page. You&apos;re only charged once you&apos;ve checked the item.
+              </p>
+            )}
           </div>
           {error && <div className="p-3 rounded-xl text-sm bg-red-50 text-red-700">{error}</div>}
           {canUndo && (
@@ -207,7 +248,21 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
         <p className="text-sm text-slate-600 bg-slate-50 rounded-xl p-3">This is your listing, so you can&apos;t buy it.</p>
       ) : !hasCard ? (
         <div className="space-y-3">
-          <p className="text-sm text-slate-600">Add a payment method to buy. Your card is only charged once you&apos;ve met the seller and accepted the item.</p>
+          {error && !confirming && <div className="p-3 rounded-xl text-sm bg-red-50 text-red-700">{error}</div>}
+          {inPersonOk && (
+            <button
+              onClick={() => {
+                setError('')
+                choosePayment('in_person')
+                setOpenedAt(Date.now())
+                setConfirming(true)
+              }}
+              className="flex items-center justify-center gap-2 w-full py-3 rounded-full bg-[#F26B5B] text-white font-bold hover:bg-[#e05a4a]"
+            >
+              <Banknote className="w-4 h-4" /> Buy and pay in person
+            </button>
+          )}
+          <p className="text-sm text-slate-600">{inPersonOk ? 'Or add' : 'Add'} a payment method to buy. Your card is only charged once you&apos;ve met the seller and accepted the item.</p>
           <Link
             href="/profile#payment-method"
             className="flex items-center justify-center gap-2 w-full py-3 rounded-full bg-[#0E4D5C] text-white font-bold hover:bg-[#0b3f4b]"
@@ -221,6 +276,7 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
           <button
             onClick={() => {
               setError('')
+              choosePayment('card')
               setOpenedAt(Date.now())
               setConfirming(true)
             }}
@@ -235,8 +291,8 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
       {confirming && (
         <ConfirmDialog
           title={`Buy ${listing.title}?`}
-          confirmLabel={`Buy for ${total}`}
-          busyLabel="Placing hold…"
+          confirmLabel={payment === 'in_person' ? `Buy for ${price}` : `Buy for ${total}`}
+          busyLabel={payment === 'in_person' ? 'Buying…' : 'Placing hold…'}
           busy={submitting}
           error={error}
           onConfirm={onConfirmBuy}
@@ -245,19 +301,51 @@ export function BuyNowPanel({ listing }: { listing: ListingInfo }) {
             setError('')
           }}
         >
+          {inPersonOk && hasCard && (
+            <fieldset className="space-y-2">
+              <legend className="font-semibold text-slate-800">How you&apos;ll pay</legend>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="payment" className="mt-1" checked={payment === 'card'} onChange={() => choosePayment('card')} />
+                <span>
+                  <span className="font-medium">Card, held until the handoff</span>
+                  <span className="block text-xs text-slate-500">Charged only when you accept the item. Refunds and disputes go through Blockparty.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="payment" className="mt-1" checked={payment === 'in_person'} onChange={() => choosePayment('in_person')} />
+                <span>
+                  <span className="font-medium">Pay the seller in person</span>
+                  <span className="block text-xs text-slate-500">Cash or e-Transfer at the handoff. Blockparty can&apos;t refund it.</span>
+                </span>
+              </label>
+            </fieldset>
+          )}
           <HandoffChoice
-            options={listing.handoff}
+            options={payment === 'in_person' ? { ...listing.handoff, deliveryFeeCents: null } : listing.handoff}
             value={method}
             onChange={setMethod}
             hasHomeAddress={hasHomeAddress}
             listingId={listing.id}
           />
+          {payment === 'in_person' ? (
+            <p>
+              You&apos;ll pay the seller <strong>{price}</strong> in person (cash or e-Transfer) at the handoff
+              ({methodTitle(method).toLowerCase()}), after you&apos;ve checked the item. Don&apos;t send money before you meet.
+              Paying in person isn&apos;t covered by Blockparty: there are no refunds or chargebacks through us.
+            </p>
+          ) : (
           <p>
             Blockparty will place a hold of <strong>{total}</strong>
             {deliveryCents > 0 && <> ({price} + {formatCents(deliveryCents)} delivery)</>} on your saved card now. Your card is
             only charged once you&apos;ve checked the item and accepted it ({methodTitle(method).toLowerCase()}).
           </p>
+          )}
           <HandoffDeadlineNote deadline={handoffDeadline(openedAt)} auction={false} />
+          <p className="text-xs">
+            <Link href="/protection" target="_blank" className="font-semibold text-[#0E4D5C] underline">
+              How your money is protected
+            </Link>
+          </p>
           <p>
             You can cancel within {BUY_NOW_CANCEL_WINDOW_SECONDS / 60} minutes if you change your mind. After that the
             purchase is final.

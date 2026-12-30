@@ -13,6 +13,18 @@ export type AuthFormState = {
 
 const MIN_PASSWORD_LENGTH = 8
 
+// Turnstile (components/auth/Turnstile.tsx). With the site key set, Supabase
+// Auth must have CAPTCHA turned on, and it refuses any sign-up, sign-in or
+// reset without a valid token, including ones sent straight to its API.
+const CAPTCHA_ON = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY)
+const CAPTCHA_WAIT = 'Please wait a moment for the security check to finish, then try again.'
+const CAPTCHA_FAILED = "The security check didn't go through. Please try again."
+
+function captchaToken(formData: FormData): string | undefined {
+  const value = formData.get('captcha_token')
+  return typeof value === 'string' && value ? value : undefined
+}
+
 function field(formData: FormData, name: string): string {
   const value = formData.get(name)
   return typeof value === 'string' ? value.trim() : ''
@@ -30,10 +42,14 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
     return { error: 'Enter your email and password.' }
   }
 
+  const token = captchaToken(formData)
+  if (CAPTCHA_ON && !token) return { error: CAPTCHA_WAIT }
+
   const supabase = await createClient()
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken: token } })
 
   if (error) {
+    if (error.code === 'captcha_failed') return { error: CAPTCHA_FAILED }
     if (error.code === 'email_not_confirmed') {
       return { error: 'Please confirm your email first. Check your inbox for the link.' }
     }
@@ -61,6 +77,9 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
     return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` }
   }
 
+  const token = captchaToken(formData)
+  if (CAPTCHA_ON && !token) return { error: CAPTCHA_WAIT }
+
   const supabase = await createClient()
   const { data: nameProblem } = await supabase.rpc('check_username', { p_name: username })
   if (nameProblem) return { error: `Display name: ${nameProblem}` }
@@ -78,10 +97,12 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
       // sign-up on the dev site confirms on the dev site. It must be in
       // Supabase's Redirect URLs list, or Supabase falls back to the Site URL.
       emailRedirectTo: `${await siteUrl()}/auth/confirm`,
+      captchaToken: token,
     },
   })
 
   if (error) {
+    if (error.code === 'captcha_failed') return { error: CAPTCHA_FAILED }
     if (error.code === 'weak_password') return { error: error.message }
     if (error.code === 'over_email_send_rate_limit') {
       return { error: 'Too many sign-up attempts. Please wait a few minutes and try again.' }
@@ -133,13 +154,17 @@ export async function requestPasswordReset(
 ): Promise<AuthFormState> {
   const email = field(formData, 'email')
   if (!email) return { error: 'Enter your email.' }
+  const token = captchaToken(formData)
+  if (CAPTCHA_ON && !token) return { error: CAPTCHA_WAIT }
 
   const supabase = await createClient()
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    captchaToken: token,
     // Used by the email template as {{ .RedirectTo }} (see sign-up above).
     redirectTo: `${await siteUrl()}/auth/confirm`,
   })
 
+  if (error?.code === 'captcha_failed') return { error: CAPTCHA_FAILED }
   if (error?.code === 'over_email_send_rate_limit') {
     return { error: 'Too many requests. Please wait a few minutes and try again.' }
   }

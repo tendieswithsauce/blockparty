@@ -98,7 +98,7 @@ export default function ProfilePage() {
           )
           .eq('id', user.id)
           .single(),
-        supabase.rpc('is_admin'),
+        supabase.rpc('admin_access'),
       ])
       if (data) {
         setUsername(data.username)
@@ -127,7 +127,7 @@ export default function ProfilePage() {
           emailAlerts: data.email_alerts,
         })
       }
-      setIsAdmin(!!admin)
+      setIsAdmin(Boolean(admin) && admin !== 'none')
       setLoading(false)
     }
     loadProfile()

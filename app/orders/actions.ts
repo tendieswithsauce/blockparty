@@ -18,7 +18,8 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string }
  * The seller enters the buyer's handoff code at the meetup. On a match the
  * buyer's card is charged and the seller is paid (price minus the fee),
  * straight away or, for a new seller, a few days later (payoutDueAt).
- * A free item has nothing to charge or pay: the code just completes it.
+ * A free item, or one the buyer paid for in person (cash or e-Transfer), has
+ * nothing to charge or pay out: the code just completes it.
  */
 export async function completeHandoff(
   transactionId: number,
@@ -40,13 +41,13 @@ export async function completeHandoff(
 
   const { data: txn } = await admin
     .from('transactions')
-    .select('id, listing_id, buyer_id, seller_id, amount_cents, platform_fee_cents, stripe_payment_intent_id')
+    .select('id, listing_id, buyer_id, seller_id, amount_cents, platform_fee_cents, stripe_payment_intent_id, payment_method')
     .eq('id', transactionId)
     .single()
-  if (txn && txn.amount_cents === 0 && !txn.stripe_payment_intent_id) {
+  if (txn && !txn.stripe_payment_intent_id && (txn.amount_cents === 0 || txn.payment_method === 'in_person')) {
     const { error: freeError } = await admin.rpc('complete_order', { p_transaction_id: txn.id })
     if (freeError) {
-      console.error('completeHandoff: complete_order (free) failed', txn.id, freeError)
+      console.error('completeHandoff: complete_order (no card) failed', txn.id, freeError)
       return { ok: false, error: 'Something went wrong. Please try again.' }
     }
     return { ok: true, payoutCents: 0, payoutPending: false, payoutDueAt: null }

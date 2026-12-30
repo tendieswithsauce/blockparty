@@ -1,6 +1,6 @@
 # Blockparty database function schema
 
-Generated from the live Supabase database (schema `public`) on 2026-11-18.
+Generated from the live Supabase database (schema `public`) on 2026-11-18; kept up to date with each migration (last: 2026-12-29).
 
 Trigger functions are not executable by `anon` or `authenticated` (they still fire normally).
 
@@ -21,6 +21,7 @@ Functions are called from the app with `supabase.rpc('name', { p_arg: ... })`.
 |---|---|---|---|---|---|
 | `create_listing` | title, description, listing_type, area_id, category_id, condition, image_paths[], price_cents, duration_days, reserve_cents, offers_meetup, offers_pickup, delivery_fee_cents, delivery_km, accepts_offers, offer_floor_cents | bigint (listing id) | auth, service | invoker | Create a listing (fixed, auction, silent or free). A Buy Now listing can be open to offers, with an optional amount below which offers are declined automatically. A free listing has no price, no offers and no delivery, and doesn't need payouts set up (the insert rule allows it). |
 | `set_listing_offers` | listing_id, accepts, floor_cents | void | auth, service | definer | Seller makes a Set Price listing firm or open to offers, and sets or clears the automatic decline amount (listing_offer_floors, never readable by members). |
+| `set_listing_pay_in_person` | listing_id, on | boolean | auth, service | definer | Seller lets buyers of a Buy Now item under $100 (not a charity's) pay cash or e-Transfer at the handoff. The listings_pay_in_person trigger turns it off if the price goes to $100 or more or the listing becomes an auction. |
 | `my_listing_offer_settings` | listing_id | table (accepts_offers, floor_cents) | auth, service | definer | The seller's own offer settings for a listing. |
 | `convert_to_auction` | listing_id, starting_price_cents, duration_days, reserve_cents | void | auth, service | definer | Turn an unsold fixed-price listing into an auction. |
 | `search_listings` | query, category_id, area_ids[], listing_type, conditions[], min_cents, max_cents, sort, limit, offset | setof listings | anon, auth, service | invoker | Browse and search; hides blocked members' items. |
@@ -37,6 +38,7 @@ Functions are called from the app with `supabase.rpc('name', { p_arg: ... })`.
 |---|---|---|---|---|---|
 | `begin_purchase` | listing_id, buyer_id, fee_bps, min_fee_cents, handoff | transactions | service | definer | Starts a Buy Now order. |
 | `claim_free_item` | listing_id, handoff (meetup / pickup) | bigint (transaction id) | auth, service | definer | Claims a free item: first come, first served, no card. Creates a $0 order and sets it authorized (handoff code, 5-day deadline, notices) so it runs like any other order; the seller completes it with the claimer's code (completeHandoff skips Stripe). Same strike, cancellation and block rules as a purchase; 2 unfinished free claims at a time. |
+| `buy_in_person` | listing_id, handoff (meetup / pickup) | bigint (transaction id) | auth, service | definer | Buys a pay-in-person listing without a card: creates the order (payment_method 'in_person', no fee) and sets it authorized like claim_free_item. A card purchase left pending 15 minutes gives way. 2 unfinished pay-in-person purchases at a time; same strike, cancellation and block rules. Undo within 5 minutes uses cancel_authorized_purchase; completeHandoff skips Stripe. |
 | `place_bid` | listing_id, amount_cents, handoff | bids | auth, service | definer | Places a bid; extends the auction 2 min if it lands in the last 2. |
 | `close_auction` | listing_id, fee_bps, min_fee_cents | transactions | service | definer | Closes an ended auction and creates a pending order with confirm_by = 24 hours, and tells the winner (confirm and pay) and the seller. Skips blocked bidders and bidders whose order was cancelled, so it also hands the item to the next bidder. |
 | `cancel_auction_win` | transaction_id, buyer_id, reason (win_declined / win_not_confirmed) | text (payment intent to release) | service | definer | The winner passes (buyer_id given) or their 24 hours ran out (buyer_id null, only after confirm_by). Counts as a buyer cancellation; the listing goes back to active for the next bidder. |
@@ -59,7 +61,7 @@ Functions are called from the app with `supabase.rpc('name', { p_arg: ... })`.
 | `mark_relisted` | old_id, new_id | void | auth, service | definer | Sets listings.relisted_as on the old auction (only from relist_auction). |
 | `release_stale_purchases` | | table | service | definer | Finds stale pending purchases to release. |
 | `expired_orders` | | setof bigint | service | definer | Orders past their handoff deadline. |
-| `complete_order` | transaction_id | timestamptz | service | definer | Marks an order complete after the card is charged and returns when the seller is to be paid (now, or later for a new seller). Same date if called again. |
+| `complete_order` | transaction_id | timestamptz | service | definer | Marks an order complete after the card is charged and returns when the seller is to be paid (now, or later for a new seller). Same date if called again. A pay-in-person order gets no payout date (null). |
 | `complete_order` | transaction_id, transfer_id | void | service | definer | Old version, kept for the live site's older code until beta (completes and records an immediate payout). |
 | `seller_payout_delay` | seller_id | interval | service | definer | How long after the handoff a seller is paid: the new-seller delay until they have enough clean sales and account age (marketplace_settings), then the normal delay. |
 | `payouts_due` | limit | table | service | definer | Completed orders whose payout is due: not sent, not on hold, seller not suspended, payout (price minus fee minus refunds) above zero. Used by the cron. |
@@ -121,7 +123,8 @@ Every offer is held on the buyer's card (3D Secure) before the seller sees it; t
 | `username_problem` | name | text | service | definer | Why a username is invalid. |
 | `generate_username` | | text | anon, auth, service | definer | Random username. |
 | `set_username` | name | text | auth, service | definer | Change own username. |
-| `is_admin` | | boolean | anon, auth, service | definer | Is the caller an admin. |
+| `is_admin` | | boolean | anon, auth, service | definer | Is the caller an admin in a session that passed two-factor sign-in (JWT `aal` = aal2). Every admin function and policy uses it, so a password-only session gets nothing. |
+| `admin_access` | | text (none / needs_mfa / ok) | auth, service | definer | For routing only: whether the caller is an admin and whether this session has passed two-factor. /admin sends needs_mfa to /admin/security. |
 | `user_suspended` | user_id | boolean | anon, auth, service | definer | Is that member suspended (used by the listings visibility rule, close_auction and enforce_strike_limit, which now also blocks suspended members from listing, bidding and buying). |
 | `active_strike_count` | user_id | integer | service | definer | Active strikes against a member. |
 | `my_charity` | | table | anon, auth, service | definer | The caller's charity application and status. |
@@ -175,7 +178,10 @@ Public comments under a listing, separate from Q&A. No private messages exist, s
 | `claim_anonymous_engagement` | anon_id | void | auth, service | definer | Attach signed-out history to the account at sign-in. |
 | `engagement_over_limit` | user_id, anon_id | boolean | service | invoker | Rate-limit check for logging. |
 | `notify` | user_id, kind, title, body, link, listing_id, transaction_id, email, dedupe_key | void | service | definer | Create an in-app notification (optionally emailed). |
-| `notifications_sweep` | | void | service | definer | Scheduled sweep for time-based notices (sold, meetup soon, auction ending, and "confirm your win" 4 hours before the 24 hours run out). |
+| `notifications_sweep` | | void | service | definer | Scheduled sweep for time-based notices (sold, meetup soon, auction ending, and "confirm your win" 4 hours before the 24 hours run out). The seller's "sold" notice says when the buyer pays in person. |
+| `security_spike_check` | | integer (measures over the limit) | service | definer | pg_cron at 5 past each hour: emails every admin (notify kind security_alert, once per measure per hour) when the last hour's sign-ups, saved cards, failed card payments, reports, new listings, suspensions or chargebacks/fraud warnings pass a limit. |
+| `purge_closed_order_locations` | | void | service | definer | pg_cron daily (purge-order-locations): clears home addresses on orders and locations shared in order chats 14 days after the order closes, and any shared location after 90 days. Handoff GPS points stay 90 days (purge-handoff-locations) as chargeback evidence. |
+| `record_listing_photo_hashes` | listing_id, paths[], hashes[] (64-bit dHash) | bigint (another member's matching listing, or null) | service | definer | Called by the automatic listing check: stores the listing's photo fingerprints (listing_photo_hashes, no member access) and finds another seller's listing with a near-identical photo (within 6 bits), so the listing is held for a person. |
 | `claim_notification_emails` | limit | table | service | definer | Queue of emails to send. |
 | `claim_safety_alerts` | limit | table (id, kind, to_email, to_name, subject, body, link, cta_label) | service | definer | Queue of trusted contact emails: requests to agree (kind invite) and meetup alerts. link is a site path (/buddy/<token>). |
 | `queue_buddy_invite` | user_id, manual | text (why not sent, or null) | service | definer | Internal: queues the "be my trusted contact" request. Only for a member whose own email is confirmed, while pending; 3 a day, and a manual resend at most hourly. |
@@ -240,7 +246,9 @@ Public comments under a listing, separate from Q&A. No private messages exist, s
 | `watchlist_count` | watchlist | Maintains watcher counts. |
 | `on_bid_placed` | bids | Outbid and bid notices. |
 | `enforce_no_block_bid`, `enforce_no_block_purchase`, `enforce_no_block_question` | bids, transactions, listing_questions | Reject activity between blocked members. |
-| `on_transaction_authorized`, `on_transaction_notify`, `on_transaction_safety_alert` | transactions | Status notices ("claimed" and "handed over" for free items) and trusted contact alerts (only to a trusted contact who agreed). |
+| `on_transaction_authorized`, `on_transaction_notify`, `on_transaction_safety_alert` | transactions | Status notices ("claimed" and "handed over" for free items; no card-hold wording and a "paid you in person" receipt for pay-in-person orders) and trusted contact alerts (only to a trusted contact who agreed). |
+| `listing_pay_in_person_check` | listings (before insert or update) | Turns pay_in_person off unless the listing is a Buy Now item under $100 with no charity. |
+| `on_admin_added` | admins (after insert) | Emails every admin that a new admin was added. |
 | `on_order_message` | order_messages | Message notices, including "shared their location". |
 | `on_no_show_reported`, `enforce_strike_limit` | no-shows; bids, offers, listings, and Buy Now and free orders | Strikes. Before a bid, offer, listing or purchase: blocks suspended members, 3 strikes, 3 cancellations in 30 days, and buying from or bidding on an account that shared your card. |
 | `on_review`, `on_listing_review`, `on_order_completed_review_request` | reviews, transactions | Rating totals and review requests. |

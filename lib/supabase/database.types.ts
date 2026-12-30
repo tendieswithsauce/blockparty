@@ -36,6 +36,7 @@ type TransactionRow = {
   meetup_deadline: string | null
   meetup_spot_id: string | null
   offer_id: number | null
+  payment_method: 'card' | 'in_person'
   paid_out_at: string | null
   payout_attempts: number
   payout_cents: number | null
@@ -288,6 +289,7 @@ export type Database = {
           moderation_checked_at: string | null
           moderation_reason: string | null
           accepts_offers: boolean
+          pay_in_person: boolean
           offers_meetup: boolean
           offers_pickup: boolean
           relisted_as: number | null
@@ -325,6 +327,7 @@ export type Database = {
           moderation_checked_at?: string | null
           moderation_reason?: string | null
           accepts_offers?: boolean
+          pay_in_person?: boolean
           relisted_as?: number | null
           reserve_met?: boolean
           review_status?: ReviewStatus
@@ -1579,6 +1582,12 @@ export type Database = {
       }
       send_buddy_request: { Args: never; Returns: undefined }
       claim_free_item: { Args: { p_handoff?: string | null; p_listing_id: number }; Returns: number }
+      buy_in_person: { Args: { p_handoff?: string | null; p_listing_id: number }; Returns: number }
+      set_listing_pay_in_person: { Args: { p_listing_id: number; p_on: boolean }; Returns: boolean }
+      admin_access: { Args: never; Returns: 'none' | 'needs_mfa' | 'ok' }
+      record_listing_photo_hashes: { Args: { p_hashes: number[]; p_listing_id: number; p_paths: string[] }; Returns: number | null }
+      security_spike_check: { Args: never; Returns: number }
+      purge_closed_order_locations: { Args: never; Returns: undefined }
       listing_comments_for: {
         Args: { p_listing_id: number }
         Returns: {

@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { loadStripe } from '@stripe/stripe-js'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
+import Link from 'next/link'
 import { StripeBadge } from '@/components/StripeBadge'
 import {
   completeSetupIntent,
@@ -130,6 +131,10 @@ export function PaymentMethodSection() {
       <p className="text-sm text-gray-500 mb-5">
         Saved securely with Stripe; Blockparty never sees or stores your full card number. When you win an auction or buy a
         Buy Now item we place a hold on it, and you&apos;re only charged once you&apos;ve met the seller and accepted the item.
+        Nobody gets paid until you&apos;ve seen it in person.{' '}
+        <Link href="/protection" className="font-semibold text-[#0E4D5C] underline">
+          How your money is protected
+        </Link>
       </p>
 
       {error && <div className="mb-4 p-3 text-sm rounded-lg bg-red-50 text-red-700">{error}</div>}

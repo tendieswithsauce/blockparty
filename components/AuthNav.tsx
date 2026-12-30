@@ -65,9 +65,10 @@ export function AuthNav({ active = null }: { active?: NavSection }) {
     if (!userId) return
     let cancelled = false
     createClient()
-      .rpc('is_admin')
+      // Admins see the link before two-factor too: /admin sends them to set it up.
+      .rpc('admin_access')
       .then(({ data }) => {
-        if (!cancelled) setIsAdmin(!!data)
+        if (!cancelled) setIsAdmin(Boolean(data) && data !== 'none')
       })
     return () => {
       cancelled = true

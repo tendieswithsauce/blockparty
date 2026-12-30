@@ -5,6 +5,7 @@ import { useActionState, useState } from 'react'
 import { signUp, type AuthFormState } from '@/app/auth/actions'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { SubmitButton, TextField } from '@/components/auth/fields'
+import { Turnstile } from '@/components/auth/Turnstile'
 import { DisplayNameField, type NameStatus } from '@/components/DisplayNameField'
 import { WHY } from '@/lib/profile-rules'
 import { SecuredByStripe } from '@/components/StripeBadge'
@@ -70,8 +71,9 @@ export function SignupForm() {
           After you confirm your email, we&apos;ll ask for your area and phone number (both private), and you can add a
           card. {WHY.payment}
         </p>
-        <SecuredByStripe text="Cards are saved securely with Stripe." />
+        <SecuredByStripe text="Cards are saved with Stripe; the number never touches Blockparty." />
 
+        <Turnstile action="signup" resetSignal={state} />
         <SubmitButton pending={pending} disabled={nameStatus === 'checking' || nameStatus === 'bad'}>Create account</SubmitButton>
       </form>
     </div>

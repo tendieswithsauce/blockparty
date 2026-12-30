@@ -23,9 +23,10 @@ import { HomeListings } from '@/components/home/HomeListings'
 import { PLATFORM_FEE_LABEL } from '@/lib/fees'
 import { StripeBadge } from '@/components/StripeBadge'
 import { InstallAppButton } from '@/components/InstallAppButton'
+import { MoneyProtectedButton } from '@/components/home/MoneyProtectedButton'
 
 const WHY_SWITCH = [
-  'Your money is held safely until you’ve seen the item. No fake payment screenshots.',
+  'Nobody gets paid until you’ve seen the item in person. No fake payment screenshots.',
   'Anyone selling for money is ID-checked, and people who don’t show up get strikes.',
   'Meet at a safe public spot. Your address and phone number stay private.',
 ]
@@ -160,6 +161,7 @@ export default function HomePage() {
         <section className="bg-[#A8D5BA]/30 py-12">
           <div className="max-w-6xl mx-auto px-6">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-center text-[#0E4D5C]">Built for safe, local trades</h2>
+            <p className="mt-2 text-center text-lg font-bold text-[#F26B5B]">Nobody gets paid until you’ve seen it in person.</p>
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-5">
               {SAFETY.map(({ icon: Icon, title, body }) => (
                 <div key={title} className="bg-white rounded-2xl p-5 shadow-sm flex gap-4">
@@ -178,7 +180,13 @@ export default function HomePage() {
             </p>
             <div className="mt-4 flex flex-col items-center gap-2 text-center text-sm text-slate-600">
               <StripeBadge />
-              <span>Card holds, payments and seller payouts are processed by Stripe.</span>
+              <span>
+                Card holds, payments and seller payouts are processed by Stripe. Card numbers go straight to Stripe and never
+                touch Blockparty.
+              </span>
+              <Link href="/protection" className="inline-flex items-center gap-1 font-bold text-[#0E4D5C] hover:text-[#F26B5B]">
+                How your money is protected <ArrowRight className="w-4 h-4" aria-hidden />
+              </Link>
             </div>
           </div>
         </section>
@@ -212,6 +220,7 @@ export default function HomePage() {
       </main>
 
       <SiteFooter />
+      <MoneyProtectedButton />
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Camera, Home, ImagePlus, Loader2, MapPin, Truck, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { PAY_IN_PERSON_MAX_CENTS, payInPersonAllowed } from '@/lib/purchase-rules'
 import { AreaSelect } from '@/components/AreaSelect'
 import { CategorySelect } from '@/components/CategorySelect'
 import { CONDITIONS } from '@/lib/categories'
@@ -50,6 +51,7 @@ export function CreateListingModal({
   // Set Price: firm, or open to offers (optionally declining offers below an amount).
   const [acceptsOffers, setAcceptsOffers] = useState(false)
   const [offerFloor, setOfferFloor] = useState('')
+  const [payInPerson, setPayInPerson] = useState(false)
   const [areaId, setAreaId] = useState<string>(defaultArea ?? '')
   const [categoryId, setCategoryId] = useState('')
   const [condition, setCondition] = useState<ListingCondition | ''>('')
@@ -257,6 +259,12 @@ export function CreateListingModal({
       setStatus('')
       setSaving(false)
       return
+    }
+
+    // Pay in person is set separately (create_listing doesn't take it).
+    if (listingType === 'fixed' && payInPerson && payInPersonAllowed(priceCents)) {
+      const { error: pipError } = await supabase.rpc('set_listing_pay_in_person', { p_listing_id: newId, p_on: true })
+      if (pipError) console.error('set_listing_pay_in_person failed', pipError.message)
     }
 
     // 3. The automatic check (a few seconds). If it fails, it runs again
@@ -490,6 +498,24 @@ export function CreateListingModal({
               </p>
             </fieldset>
           )}
+
+          {listingType === 'fixed' && (() => {
+            const cents = price ? dollarsToCents(price) : null
+            if (!payInPersonAllowed(cents)) return null
+            return (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={payInPerson} onChange={(e) => setPayInPerson(e.target.checked)} />
+                <span>
+                  <span className="font-medium text-gray-700">Buyers can also pay in person</span>
+                  <span className="block text-xs text-gray-500">
+                    For items under {formatCents(PAY_IN_PERSON_MAX_CENTS)}: the buyer can pay you cash or e-Transfer at the
+                    handoff instead of by card. No Blockparty fee on those sales, but no buyer or seller protection
+                    either. Only hand the item over once you have the money.
+                  </span>
+                </span>
+              </label>
+            )
+          })()}
 
           {listingType === 'auction' && (
             <div>

@@ -141,7 +141,7 @@ export function ConfirmWin({
         Card declined? <Link href="/profile#payment-method" className="underline">Change your card</Link>, then come back
         and confirm before the time runs out.
       </p>
-      <SecuredByStripe text="Your payment is handled by Stripe." />
+      <SecuredByStripe text="Your payment is handled by Stripe. Card numbers never touch Blockparty." />
 
       {dialog === 'pay' && (
         <ConfirmDialog

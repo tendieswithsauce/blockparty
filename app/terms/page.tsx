@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { LEGAL, LegalPage } from '@/components/legal/LegalPage'
 import { MIN_PLATFORM_FEE_CENTS, MIN_PRICE_CENTS, PLATFORM_FEE_BPS } from '@/lib/fees'
 import { MAX_PRICE_CENTS, formatCents } from '@/lib/money'
-import { BUY_NOW_CANCEL_WINDOW_SECONDS } from '@/lib/purchase-rules'
+import { BUY_NOW_CANCEL_WINDOW_SECONDS, PAY_IN_PERSON_MAX_CENTS } from '@/lib/purchase-rules'
 import { HANDOFF_WINDOW_DAYS } from '@/lib/handoff'
 
 export const metadata: Metadata = {
@@ -120,7 +120,7 @@ export default function TermsPage() {
             <>
               <ul>
                 <li>
-                  You need a saved payment card to buy or bid. When you buy an item, we place a <strong>hold</strong> on
+                  You need a saved payment card to buy or bid (except when paying in person, below). When you buy an item by card, we place a <strong>hold</strong> on
                   your card for the price plus any delivery fee. <strong>You aren&apos;t charged until the handoff.</strong>
                 </li>
                 <li>
@@ -142,6 +142,17 @@ export default function TermsPage() {
                   cancellation limit, and you can have 2 free items claimed but not yet picked up at a time. Free items are
                   handed over at a meetup or picked up, not delivered. People giving items away may not have verified their
                   identity with Stripe.
+                </li>
+                <li>
+                  <strong>Paying in person.</strong> For Buy Now items under {formatCents(PAY_IN_PERSON_MAX_CENTS)}, a seller
+                  may let buyers pay them directly, in cash or by e-Transfer, at the handoff instead of by card. Blockparty
+                  doesn&apos;t receive, hold or pass on that money and charges no fee on those sales, so{' '}
+                  <strong>
+                    we can&apos;t refund a payment made in person, and card chargeback rights don&apos;t apply to it
+                  </strong>
+                  . The rest of the order works as usual (handoff code, deadline, strikes, cancellation limit, reviews). You
+                  can have 2 pay-in-person purchases not yet handed over at a time. Pay only at the handoff, once
+                  you&apos;ve checked the item; sellers should hand the item over only once they have the money.
                 </li>
                 <li>
                   At the handoff, inspect the item. If it&apos;s as described, show the seller your handoff code. When the

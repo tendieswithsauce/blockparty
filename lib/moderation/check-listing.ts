@@ -2,6 +2,9 @@
 // Checks a new or edited listing with Google Gemini before it goes public.
 // Clear listings are approved right away; anything that looks prohibited or
 // offensive is held (review_status stays 'pending') for an admin to decide.
+// Gemini's verdict is one signal, not the decision: fixed rules (rules.ts)
+// and a check for photos already used on another member's listing
+// (photo-hash.ts) hold a listing for a person whatever Gemini says.
 // Server-only. Env: GEMINI_API_KEY. Without it, listings are approved
 // unchecked so the site keeps working.
 import 'server-only'
@@ -9,6 +12,8 @@ import { ApiError, GoogleGenAI, ThinkingLevel, type Part } from '@google/genai'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { conditionLabel } from '@/lib/categories'
+import { ruleHold } from '@/lib/moderation/rules'
+import { photoDHash } from '@/lib/moderation/photo-hash'
 
 // Flash-Lite: a rules check on one listing doesn't need a bigger model, and
 // it's the cheapest per listing (well under a tenth of a cent). Stable model.
@@ -57,13 +62,26 @@ export async function checkListing(listingId: number): Promise<ModerationResult>
   const { data: listing } = await admin
     .from('listings')
     .select(
-      'id, title, description, listing_type, condition, display_price_cents, image_paths, review_status, moderation_checked_at, moderation_attempts, category:categories!category_id(name, parent:parent_id(name))',
+      'id, title, description, listing_type, condition, pay_in_person, display_price_cents, image_paths, review_status, moderation_checked_at, moderation_attempts, category:categories!category_id(name, parent:parent_id(name))',
     )
     .eq('id', listingId)
     .maybeSingle()
   if (!listing || listing.review_status !== 'pending' || listing.moderation_checked_at) return 'skipped'
 
   const now = new Date().toISOString()
+  const hold = async (reason: string): Promise<ModerationResult> => {
+    await admin
+      .from('listings')
+      .update({ review_status: 'pending', moderated_by: 'ai', moderation_checked_at: now, moderation_reason: reason })
+      .eq('id', listingId)
+      .eq('review_status', 'pending')
+    return 'held'
+  }
+
+  // 1. Fixed rules on the text: no model involved, so no way to talk past them.
+  const ruleReason = ruleHold(`${listing.title}\n${listing.description ?? ''}`, listing.pay_in_person)
+  if (ruleReason) return hold(ruleReason)
+
   if (!process.env.GEMINI_API_KEY) {
     await admin
       .from('listings')
@@ -99,15 +117,32 @@ export async function checkListing(listingId: number): Promise<ModerationResult>
   let verdict: z.infer<typeof Verdict>
   try {
     // Gemini doesn't fetch our photo URLs itself: send the bytes inline.
-    const photos: Part[] = await Promise.all(
+    const downloaded = await Promise.all(
       photoPaths.map(async (path) => {
         const { data, error } = await admin.storage.from('listing-photos').download(path)
         if (error || !data) throw new Error(`photo download failed: ${path}`)
         if (data.size > MAX_PHOTO_BYTES) throw new Error(`photo too large: ${path}`)
-        const bytes = Buffer.from(await data.arrayBuffer())
-        return { inlineData: { mimeType: data.type || 'image/jpeg', data: bytes.toString('base64') } }
+        return { path, type: data.type || 'image/jpeg', bytes: Buffer.from(await data.arrayBuffer()) }
       }),
     )
+
+    // 2. Photos already used on another member's listing (copied from an
+    //    earlier listing or the web are a common scam): a person decides.
+    const hashes = await Promise.all(downloaded.map((p) => photoDHash(p.bytes)))
+    const hashed = downloaded.flatMap((p, i) => (hashes[i] ? [{ path: p.path, hash: hashes[i] }] : []))
+    if (hashed.length > 0) {
+      const { data: match, error: hashError } = await admin.rpc('record_listing_photo_hashes', {
+        p_listing_id: listingId,
+        p_paths: hashed.map((h) => h.path),
+        // 64-bit values go as strings: JSON numbers would lose precision.
+        p_hashes: hashed.map((h) => h.hash) as unknown as number[],
+      })
+      if (hashError) console.error('checkListing: photo hashes failed', { listingId, message: hashError.message })
+      else if (match) return hold('These photos also appear on another member’s listing, so a person needs to check it.')
+    }
+
+    // 3. Gemini.
+    const photos: Part[] = downloaded.map((p) => ({ inlineData: { mimeType: p.type, data: p.bytes.toString('base64') } }))
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
     const response = await ai.models.generateContent({
       model: MODEL,

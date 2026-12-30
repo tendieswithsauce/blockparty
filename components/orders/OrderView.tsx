@@ -59,6 +59,7 @@ type Order = {
   payout_due_at: string | null
   paid_out_at: string | null
   payout_on_hold: boolean
+  payment_method: string
   refunded_cents: number
   refunded_at: string | null
   listing: {
@@ -83,7 +84,7 @@ type HomePlace = {
 }
 
 const ORDER_COLUMNS =
-  'id, buyer_id, seller_id, amount_cents, platform_fee_cents, status, authorized_at, proposed_times, proposed_by, proposal_note, meetup_at, meetup_deadline, picked_up_at, cancel_reason, cancel_note, canceled_by, confirm_by, offer_id, handoff_method, delivery_fee_cents, payout_due_at, paid_out_at, payout_on_hold, refunded_cents, refunded_at, listing:listings(id, title, image_paths, listing_type, status, area:areas(name, city, timezone)), spot:meetup_spots(id, name, address, kind, lat, lng, timezone, notes)'
+  'id, buyer_id, seller_id, amount_cents, platform_fee_cents, status, authorized_at, proposed_times, proposed_by, proposal_note, meetup_at, meetup_deadline, picked_up_at, cancel_reason, cancel_note, canceled_by, confirm_by, offer_id, payment_method, handoff_method, delivery_fee_cents, payout_due_at, paid_out_at, payout_on_hold, refunded_cents, refunded_at, listing:listings(id, title, image_paths, listing_type, status, area:areas(name, city, timezone)), spot:meetup_spots(id, name, address, kind, lat, lng, timezone, notes)'
 
 const card = 'bg-white border rounded-2xl p-6 shadow-sm space-y-4'
 const primaryBtn = 'px-5 py-2.5 rounded-full bg-[#F26B5B] text-white font-bold hover:bg-[#e05a4a] disabled:opacity-60'
@@ -208,6 +209,8 @@ export function OrderView({ id }: { id: number }) {
   const payoutCents = order.amount_cents - order.platform_fee_cents
   // A free item: no card, no payout. Same meetup, code and reviews.
   const free = order.listing?.listing_type === 'free'
+  // Paid cash or e-Transfer at the handoff: no card hold, no fee, no payout.
+  const inPerson = order.payment_method === 'in_person'
   // Accepted offers were agreed by both sides, so there's no undo window.
   const undoUntil =
     order.listing?.listing_type === 'fixed' && !order.offer_id && order.authorized_at
@@ -251,7 +254,11 @@ export function OrderView({ id }: { id: number }) {
               <>
                 {formatCents(order.amount_cents)}
                 {order.delivery_fee_cents > 0 && <> (incl. {formatCents(order.delivery_fee_cents)} delivery)</>}
-                {role === 'seller' && <> · you get {formatCents(payoutCents)} after the fee</>}
+                {inPerson ? (
+                  <> · paid in person{role === 'seller' && ', no fee'}</>
+                ) : (
+                  role === 'seller' && <> · you get {formatCents(payoutCents)} after the fee</>
+                )}
               </>
             )}
             {' · '}
@@ -270,6 +277,10 @@ export function OrderView({ id }: { id: number }) {
               ? role === 'buyer'
                 ? 'Enjoy it!'
                 : 'Thanks for giving it a new home.'
+              : inPerson
+                ? role === 'buyer'
+                  ? `You paid ${formatCents(order.amount_cents)} in person. Enjoy it!`
+                  : `You were paid ${formatCents(order.amount_cents)} in person. No Blockparty fee on this sale.`
               : role === 'buyer'
                 ? `Your card was charged ${formatCents(order.amount_cents)}. Enjoy it!`
                 : payoutMessage(order, payoutCents, tz, now)}
@@ -292,7 +303,7 @@ export function OrderView({ id }: { id: number }) {
           </p>
           <p className="text-sm text-slate-600">
             {cancelReasonLabel(order.cancel_reason)}.{' '}
-            {free ? '' : role === 'buyer' ? 'The hold on your card was released; you were not charged.' : 'The buyer was not charged.'}
+            {free || inPerson ? '' : role === 'buyer' ? 'The hold on your card was released; you were not charged.' : 'The buyer was not charged.'}
           </p>
           {order.cancel_note && (
             <p className="text-sm text-slate-600 bg-slate-50 rounded-xl p-3">
@@ -355,9 +366,9 @@ export function OrderView({ id }: { id: number }) {
 
           {order.meetup_at &&
             (role === 'buyer' ? (
-              <BuyerCode orderId={order.id} code={code} amountCents={order.amount_cents} sellerName={names.seller} free={free} />
+              <BuyerCode orderId={order.id} code={code} amountCents={order.amount_cents} sellerName={names.seller} free={free} inPerson={inPerson} />
             ) : (
-              <HandoffForm order={order} payoutCents={payoutCents} buyerName={names.buyer} free={free} onDone={load} />
+              <HandoffForm order={order} payoutCents={payoutCents} buyerName={names.buyer} free={free} inPerson={inPerson} onDone={load} />
             ))}
 
           {!inUndoWindow && (
@@ -367,7 +378,7 @@ export function OrderView({ id }: { id: number }) {
           {order.meetup_deadline && (
             <p className="text-xs text-slate-500">
               If the handoff hasn&apos;t happened by {formatMeetupTime(order.meetup_deadline, tz)}, the order is cancelled
-              {free ? '.' : role === 'buyer' ? ' and the hold on your card is released.' : " and the buyer's hold is released."}
+              {free || inPerson ? '.' : role === 'buyer' ? ' and the hold on your card is released.' : " and the buyer's hold is released."}
             </p>
           )}
 
@@ -754,12 +765,14 @@ function HandoffForm({
   payoutCents,
   buyerName,
   free,
+  inPerson,
   onDone,
 }: {
   order: Order
   payoutCents: number
   buyerName: string
   free: boolean
+  inPerson: boolean
   onDone: () => void
 }) {
   const [code, setCode] = useState('')
@@ -780,6 +793,8 @@ function HandoffForm({
     setDone(
       free
         ? `Done! ${buyerName} has it. Leave each other a review below.`
+        : inPerson
+        ? 'Sale complete! Leave each other a review below.'
         : result.payoutDueAt
         ? `Sale complete! We'll send your ${formatCents(result.payoutCents)} payout on ${shortDate(result.payoutDueAt)}. A new seller's first sales are paid a few days after the handoff, to protect everyone from stolen cards.`
         : result.payoutPending
@@ -801,6 +816,12 @@ function HandoffForm({
           <>
             When you meet, ask {buyerName} for their 6-digit code and enter it here. It confirms they&apos;re the person who
             claimed it, and records the handoff for you both.
+          </>
+        ) : inPerson ? (
+          <>
+            Once {buyerName} has checked the item and paid you {formatCents(order.amount_cents)} (cash, or an e-Transfer
+            you can see in your bank account, not just a screenshot), ask for their 6-digit code and enter it here.
+            Blockparty doesn&apos;t handle this payment, so never hand the item over before you have the money.
           </>
         ) : (
           <>
@@ -934,12 +955,14 @@ function BuyerCode({
   amountCents,
   sellerName,
   free = false,
+  inPerson = false,
 }: {
   orderId: number
   code: string | null
   amountCents: number
   sellerName: string
   free?: boolean
+  inPerson?: boolean
 }) {
   const [shown, setShown] = useState(false)
   return (
@@ -966,13 +989,19 @@ function BuyerCode({
           Show this code to {sellerName} when you meet. It confirms you&apos;re the person who claimed it. If you don&apos;t want
           it after all, keep the code and cancel the order below.
         </p>
+      ) : inPerson ? (
+        <p className="text-sm text-slate-600">
+          Check the item first, then pay {sellerName} {formatCents(amountCents)} in cash or by e-Transfer and show them this
+          code. Don&apos;t send money before you meet. Paying in person isn&apos;t covered by Blockparty, so there are no
+          refunds through us. If the item isn&apos;t as described, don&apos;t pay: cancel the order below.
+        </p>
       ) : (
         <>
           <p className="text-sm text-slate-600">
             Check the item first. Only give this code to {sellerName} once you&apos;re happy with it: entering it charges your
             card {formatCents(amountCents)}. If the item isn&apos;t as described, keep the code and cancel the order below.
           </p>
-          <SecuredByStripe text="Your payment is handled by Stripe." />
+          <SecuredByStripe text="Your payment is handled by Stripe. Card numbers never touch Blockparty." />
         </>
       )}
       <LocationNote />
@@ -1050,7 +1079,7 @@ function CancelOrder({
           onCancel={() => setOpen(false)}
         >
           <p>
-            {order.listing?.listing_type === 'free'
+            {order.listing?.listing_type === 'free' || order.payment_method === 'in_person'
               ? ''
               : role === 'buyer'
                 ? "The hold on your card is released and you won't be charged. "
